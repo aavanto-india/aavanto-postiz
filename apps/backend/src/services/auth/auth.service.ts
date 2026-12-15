@@ -37,6 +37,37 @@ export class AuthService {
     return (await this._organizationService.getCount()) === 0;
   }
 
+  // Aavanto: single-user local install. With LOCAL_AUTO_LOGIN=true the app
+  // signs in one local admin (created on first use) instead of showing the
+  // login page. The controller only allows it for requests to localhost.
+  async localAutoLogin() {
+    const email = (
+      process.env.LOCAL_AUTO_LOGIN_EMAIL || 'admin@aavanto.local'
+    ).toLowerCase();
+
+    let user = (await this._userService.getUserByEmail(email)) as User | null;
+    if (!user) {
+      const create = await this._organizationService.createOrgAndUser(
+        {
+          provider: Provider.LOCAL,
+          email,
+          // never used to sign in: the session comes from this method
+          password: makeSecureId(32),
+          company: process.env.LOCAL_AUTO_LOGIN_COMPANY || 'Aavanto',
+        } as CreateOrgUserDto,
+        '127.0.0.1',
+        'local-auto-login'
+      );
+      user = create.users[0].user as User;
+    }
+
+    if (!user.activated) {
+      await this._userService.activateUser(user.id);
+    }
+
+    return this.jwt(user);
+  }
+
   async routeAuth(
     provider: Provider,
     body: CreateOrgUserDto | LoginUserDto,

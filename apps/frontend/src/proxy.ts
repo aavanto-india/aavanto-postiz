@@ -95,6 +95,22 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/auth/login', nextUrl.href));
   }
 
+  // Aavanto: single-user local install. With LOCAL_AUTO_LOGIN=true a browser
+  // at localhost with no session is signed in by the backend instead of being
+  // sent to the login page (the backend checks the host again).
+  if (
+    process.env.LOCAL_AUTO_LOGIN === 'true' &&
+    !authCookie &&
+    !nextUrl.searchParams.has('local_login') &&
+    ['localhost', '127.0.0.1'].includes(nextUrl.hostname) &&
+    (nextUrl.pathname === '/' ||
+      nextUrl.pathname === '/auth' ||
+      nextUrl.pathname.startsWith('/auth/login') ||
+      !nextUrl.pathname.startsWith('/auth'))
+  ) {
+    return NextResponse.redirect(new URL('/api/auth/local-login', nextUrl.href));
+  }
+
   const org = nextUrl.searchParams.get('org');
   const url = new URL(nextUrl).search;
   if (!nextUrl.pathname.startsWith('/auth') && !authCookie) {

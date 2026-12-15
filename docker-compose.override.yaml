@@ -12,3 +12,9 @@ services:
       # Read from .env in this folder (never commit .env)
       LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID:-}'
       LINKEDIN_CLIENT_SECRET: '${LINKEDIN_CLIENT_SECRET:-}'
+      # Skip the login page on localhost (single local admin). Set to false
+      # before exposing the app through a tunnel or a public address.
+      LOCAL_AUTO_LOGIN: '${LOCAL_AUTO_LOGIN:-true}'
+      LOCAL_AUTO_LOGIN_EMAIL: '${LOCAL_AUTO_LOGIN_EMAIL:-admin@aavanto.local}'
+      # Only these channels show on the Add Channel screen
+      SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-linkedin,linkedin-page}'
