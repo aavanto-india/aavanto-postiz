@@ -68,8 +68,6 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
 
   isBetweenSteps = false;
   scopes = [
-    'openid',
-    'profile',
     'w_member_social',
     'r_basicprofile',
     'rw_organization_admin',
@@ -161,17 +159,9 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       })
     ).json();
 
-    const {
-      name,
-      sub: id,
-      picture,
-    } = await (
-      await fetch('https://api.linkedin.com/v2/userinfo', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
+    // so Community Management-only apps can connect.
+    const { name, id, picture } = await this.fetchMemberProfile(accessToken);
 
     return {
       id,
@@ -184,12 +174,44 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     };
   }
 
+  // Aavanto patch: member profile from /v2/me, which r_basicprofile allows.
+  // Community Management apps can't hold the OpenID Connect product, so
+  // /v2/userinfo (openid + profile) is not available to them.
+  protected async fetchMemberProfile(accessToken: string): Promise<{
+    id: string;
+    name: string;
+    picture: string;
+  }> {
+    const me = await (
+      await fetch(
+        'https://api.linkedin.com/v2/me?projection=(id,localizedFirstName,localizedLastName,profilePicture(displayImage~:playableStreams))',
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      )
+    ).json();
+
+    const elements = me?.profilePicture?.['displayImage~']?.elements || [];
+    const picture =
+      elements[elements.length - 1]?.identifiers?.[0]?.identifier || '';
+
+    return {
+      id: me?.id,
+      name: [me?.localizedFirstName, me?.localizedLastName]
+        .filter(Boolean)
+        .join(' '),
+      picture,
+    };
+  }
+
   async generateAuthUrl() {
     const state = makeSecureId(6);
     const codeVerifier = makeSecureId(30);
     const url = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${
       process.env.LINKEDIN_CLIENT_ID
-    }&prompt=none&redirect_uri=${encodeURIComponent(
+    }&redirect_uri=${encodeURIComponent(
       `${process.env.FRONTEND_URL}/integrations/social/linkedin`
     )}&state=${state}&scope=${encodeURIComponent(this.scopes.join(' '))}`;
     return {
@@ -233,17 +255,9 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
 
     this.checkScopes(this.scopes, scope);
 
-    const {
-      name,
-      sub: id,
-      picture,
-    } = await (
-      await fetch('https://api.linkedin.com/v2/userinfo', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
+    // so Community Management-only apps can connect.
+    const { name, id, picture } = await this.fetchMemberProfile(accessToken);
 
     const { vanityName } = await (
       await fetch('https://api.linkedin.com/v2/me', {

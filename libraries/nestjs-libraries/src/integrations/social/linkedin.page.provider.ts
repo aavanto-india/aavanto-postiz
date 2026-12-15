@@ -35,8 +35,6 @@ export class LinkedinPageProvider
   analyticsPreviousPeriod = true;
   override maxConcurrentJob = 2; // LinkedIn Page has professional posting limits
   override scopes = [
-    'openid',
-    'profile',
     'w_member_social',
     'r_basicprofile',
     'rw_organization_admin',
@@ -76,17 +74,9 @@ export class LinkedinPageProvider
       })
     ).json();
 
-    const {
-      name,
-      sub: id,
-      picture,
-    } = await (
-      await fetch('https://api.linkedin.com/v2/userinfo', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
+    // so Community Management-only apps can connect.
+    const { name, id, picture } = await this.fetchMemberProfile(accessToken);
 
     return {
       id,
@@ -132,7 +122,7 @@ export class LinkedinPageProvider
   override async generateAuthUrl() {
     const state = makeSecureId(6);
     const codeVerifier = makeSecureId(30);
-    const url = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&prompt=none&client_id=${
+    const url = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${
       process.env.LINKEDIN_CLIENT_ID
     }&redirect_uri=${encodeURIComponent(
       `${process.env.FRONTEND_URL}/integrations/social/linkedin-page`
@@ -254,17 +244,9 @@ export class LinkedinPageProvider
 
     this.checkScopes(this.scopes, scope);
 
-    const {
-      name,
-      sub: id,
-      picture,
-    } = await (
-      await fetch('https://api.linkedin.com/v2/userinfo', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
+    // so Community Management-only apps can connect.
+    const { name, id, picture } = await this.fetchMemberProfile(accessToken);
 
     const { vanityName } = await (
       await fetch('https://api.linkedin.com/v2/me', {

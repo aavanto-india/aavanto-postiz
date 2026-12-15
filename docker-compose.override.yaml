@@ -1,0 +1,14 @@
+# Aavanto: build Postiz from this repo (with the LinkedIn patch) instead of
+# pulling the stock ghcr.io image. Docker Compose merges this file with
+# docker-compose.yaml automatically.
+services:
+  postiz:
+    image: aavanto-postiz:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    environment:
+      # Read from .env in this folder (never commit .env)
+      LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID:-}'
+      LINKEDIN_CLIENT_SECRET: '${LINKEDIN_CLIENT_SECRET:-}'
