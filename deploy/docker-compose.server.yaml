@@ -1,0 +1,40 @@
+# Aavanto: settings for the server. Use with the base file:
+#   docker compose -f docker-compose.yaml -f deploy/docker-compose.server.yaml up -d
+# (docker-compose.override.yaml is for local use and is NOT loaded this way.)
+# Values come from .env in the repo folder; see deploy/server-setup.sh.
+services:
+  postiz:
+    image: ghcr.io/aavanto-india/aavanto-postiz:latest
+    pull_policy: always
+    environment:
+      MAIN_URL: '${PUBLIC_URL}'
+      FRONTEND_URL: '${PUBLIC_URL}'
+      NEXT_PUBLIC_BACKEND_URL: '${PUBLIC_URL}/api'
+      JWT_SECRET: '${JWT_SECRET}'
+      # Only the first account can sign up; after that registration is closed
+      DISABLE_REGISTRATION: 'true'
+      # Never auto sign-in on a public address
+      LOCAL_AUTO_LOGIN: 'false'
+      SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-linkedin,linkedin-page}'
+      LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID}'
+      LINKEDIN_CLIENT_SECRET: '${LINKEDIN_CLIENT_SECRET}'
+
+  # Keep Temporal's data (the scheduled jobs) across container restarts
+  temporal-postgresql:
+    volumes:
+      - temporal-postgres:/var/lib/postgresql/data
+  temporal-elasticsearch:
+    volumes:
+      - temporal-es:/var/lib/elasticsearch/data
+
+  # Debug tools not needed on the server (saves disk and memory)
+  spotlight:
+    profiles: ['debug']
+  temporal-admin-tools:
+    profiles: ['debug']
+  temporal-ui:
+    profiles: ['debug']
+
+volumes:
+  temporal-postgres:
+  temporal-es:

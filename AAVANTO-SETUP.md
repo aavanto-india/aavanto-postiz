@@ -83,3 +83,53 @@ keeps it fixed.
 - LinkedIn access tokens last 60 days; reconnect each channel when Postiz asks.
 - The patch has been syntax-checked but not yet run against LinkedIn. If a connection
   fails, copy the error from `docker compose logs postiz`.
+
+## Running it on a server
+
+The server never builds the app. GitHub builds it (workflow `Aavanto image`, on
+every push to `main`, about 20 to 30 minutes) and publishes
+`ghcr.io/aavanto-india/aavanto-postiz:latest`; the server only downloads it.
+
+### One-time on GitHub
+1. Merge to `main`, then check the **Actions** tab until `Aavanto image` is green.
+2. Open your GitHub profile > **Packages** > `aavanto-postiz` > **Package settings**
+   and set visibility to **Public** (the code is already public). If you keep it
+   private, run `docker login ghcr.io -u aavanto-india` on the server with a
+   token that has `read:packages`.
+
+### On the server
+    cd /data            # or any folder on a disk with room
+    git clone https://github.com/aavanto-india/aavanto-postiz.git
+    cd aavanto-postiz
+    bash deploy/server-setup.sh
+
+The script asks for the server's public https address and your LinkedIn app's
+Client ID and Secret (saved only in `.env` on the server), then starts Postiz.
+Run the same script again to update after a new image is built.
+
+Then:
+- In the LinkedIn Community Management app > **Auth**, add
+  `<public address>/integrations/social/linkedin` and
+  `<public address>/integrations/social/linkedin-page`.
+- Open the public address and register your account. Registration closes
+  after this first account.
+
+On the server, auto sign-in is always off and only the first account can register.
+
+### Server disk
+The images and data need about 8 GB. Keep Docker's storage on the large,
+persistent disk. To move it (Docker must be stopped first):
+
+    sudo systemctl stop docker
+    sudo mkdir -p /data/docker
+    echo '{"data-root": "/data/docker"}' | sudo tee /etc/docker/daemon.json
+    sudo systemctl start docker
+
+### Instabox notes
+- Get the public https address with `instabox port publish <machine> 4007`.
+  It stays the same across restarts.
+- Free machines pause after 30 minutes idle and each run is capped at a few
+  hours. A visit wakes a paused machine, but a scheduled post does not, so
+  posts can be missed. Reliable scheduling needs a paid plan with auto-pause
+  turned off (`instabox auto-suspend` 0), or another always-on server.
+- `/data` (20 GiB) is the persistent disk; put the repo and Docker storage there.
