@@ -86,7 +86,17 @@ export class IntegrationManager {
   // MIGRATE_PROVIDERS ("tiktok:tiktok-business") routes a reconnect of the old
   // provider through the new provider's OAuth and migrates the channel in
   // place, keeping its id, scheduled posts and settings.
+  // Aavanto: SHOWN_PROVIDERS ("linkedin,linkedin-page") is an allowlist: when
+  // set, every other provider is hidden from the add-channel screen.
   isHiddenProvider(identifier: string) {
+    const shown = (process.env.SHOWN_PROVIDERS || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (shown.length && !shown.includes(identifier)) {
+      return true;
+    }
+
     return (process.env.HIDDEN_PROVIDERS || '')
       .split(',')
       .map((p) => p.trim())

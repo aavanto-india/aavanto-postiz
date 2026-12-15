@@ -41,6 +41,53 @@ export class AuthController {
     private _trackService: TrackService
   ) {}
 
+  // Aavanto: sign in the single local admin without a login page. Off unless
+  // LOCAL_AUTO_LOGIN=true, and only for a browser at localhost, so a tunnel
+  // or public address still asks for a login.
+  @Get('/local-login')
+  async localLogin(
+    @Req() req: Request,
+    @Res({ passthrough: false }) response: Response
+  ) {
+    const isLocal = (value?: string | string[]) => {
+      if (value === undefined) {
+        return true;
+      }
+      const host = String(Array.isArray(value) ? value[0] : value)
+        .split(',')[0]
+        .trim()
+        .replace(/:\d+$/, '')
+        .toLowerCase();
+      return host === 'localhost' || host === '127.0.0.1';
+    };
+
+    if (
+      process.env.LOCAL_AUTO_LOGIN !== 'true' ||
+      !req.headers.host ||
+      !isLocal(req.headers.host) ||
+      !isLocal(req.headers['x-forwarded-host'])
+    ) {
+      response.status(404).send();
+      return;
+    }
+
+    const jwt = await this._authService.localAutoLogin();
+    response.cookie('auth', jwt, {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(!process.env.NOT_SECURED
+        ? {
+            secure: true,
+            httpOnly: true,
+            sameSite: 'none',
+          }
+        : {}),
+      expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+    });
+
+    // the flag stops a redirect loop if the browser refuses the cookie
+    response.redirect('/?local_login=1');
+  }
+
   @Get('/can-register')
   async canRegister() {
     return {
