@@ -7,16 +7,35 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_DIR"
-COMPOSE=(docker compose -f docker-compose.yaml -f deploy/docker-compose.server.yaml)
 
 command -v docker >/dev/null || { echo "Docker is not installed."; exit 1; }
-docker compose version >/dev/null || { echo "Docker Compose v2 is missing."; exit 1; }
 
-# Disk check: the images and data need roughly 8 GB free.
-DOCKER_ROOT="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
-FREE_GB=$(df -BG --output=avail "$(dirname "$DOCKER_ROOT")" | tail -1 | tr -dc '0-9')
-echo "Docker stores data in $DOCKER_ROOT ($FREE_GB GB free)."
-if [ "${FREE_GB:-0}" -lt 8 ]; then
+# Use plain docker if this user can reach the Docker daemon, else sudo.
+DOCKER=(docker)
+if ! docker info >/dev/null 2>&1; then
+  if sudo -n docker info >/dev/null 2>&1; then
+    DOCKER=(sudo docker)
+    echo "Using sudo for Docker (this user is not in the docker group)."
+  else
+    echo "Can't reach the Docker daemon."
+    echo "Start it (sudo systemctl start docker, or sudo dockerd &) or add"
+    echo "this user to the docker group, then run this script again."
+    exit 1
+  fi
+fi
+"${DOCKER[@]}" compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is missing."; exit 1; }
+COMPOSE=("${DOCKER[@]}" compose -f docker-compose.yaml -f deploy/docker-compose.server.yaml)
+
+# Disk check (a warning only): the images and data need roughly 8 GB free.
+DOCKER_ROOT="$("${DOCKER[@]}" info -f '{{.DockerRootDir}}' 2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+[ -n "$DOCKER_ROOT" ] || DOCKER_ROOT=/var/lib/docker
+CHECK_DIR="$DOCKER_ROOT"
+while [ ! -d "$CHECK_DIR" ] && [ "$CHECK_DIR" != "/" ]; do
+  CHECK_DIR="$(dirname "$CHECK_DIR")"
+done
+FREE_GB="$(df -P -BG "$CHECK_DIR" 2>/dev/null | awk 'NR==2 {gsub("G","",$4); print $4}' || true)"
+echo "Docker stores data in $DOCKER_ROOT (${FREE_GB:-?} GB free)."
+if [ -n "$FREE_GB" ] && [ "$FREE_GB" -lt 8 ] 2>/dev/null; then
   echo "Warning: less than 8 GB free there. See AAVANTO-SETUP.md, 'Server disk'."
 fi
 
@@ -42,7 +61,7 @@ set -a; . ./.env; set +a
 git pull --ff-only || echo "git pull skipped (local changes?), using current files."
 "${COMPOSE[@]}" pull
 "${COMPOSE[@]}" up -d --remove-orphans
-docker image prune -f >/dev/null
+"${DOCKER[@]}" image prune -f >/dev/null || true
 
 echo
 echo "Postiz is starting (the first start takes a few minutes)."
