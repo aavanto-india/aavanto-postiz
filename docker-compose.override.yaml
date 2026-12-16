@@ -18,3 +18,4 @@ services:
       LOCAL_AUTO_LOGIN_EMAIL: '${LOCAL_AUTO_LOGIN_EMAIL:-admin@aavanto.local}'
       # Only these channels show on the Add Channel screen
       SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-linkedin,linkedin-page}'
+      LINKEDIN_MEMBER_POST_ANALYTICS: '${LINKEDIN_MEMBER_POST_ANALYTICS:-true}'

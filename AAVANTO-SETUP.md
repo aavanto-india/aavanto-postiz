@@ -20,6 +20,12 @@ the OpenID Connect product.
   tunnel or a public address the normal login page shows.
 - Only LinkedIn on the Add Channel screen (`SHOWN_PROVIDERS`, default
   `linkedin,linkedin-page`).
+- Post numbers for personal profiles (`LINKEDIN_MEMBER_POST_ANALYTICS`, on by
+  default). The personal LinkedIn channel now asks LinkedIn for
+  `r_member_postAnalytics` and reads impressions, members reached, reactions,
+  comments and reposts from LinkedIn's Member Post Analytics API
+  (`/rest/memberCreatorPostAnalytics`). Company pages keep their own statistics.
+  See "Personal post analytics" below.
 
 ## 1. LinkedIn App B
 Developer Portal > App B > **Auth** > Authorized redirect URLs for your app, add both:
@@ -57,6 +63,7 @@ After pulling new changes: `git pull && docker compose up -d --build`.
     LOCAL_AUTO_LOGIN=true                  # false brings back the login page
     LOCAL_AUTO_LOGIN_EMAIL=admin@aavanto.local
     SHOWN_PROVIDERS=linkedin,linkedin-page # empty shows every network
+    LINKEDIN_MEMBER_POST_ANALYTICS=true    # false stops asking for personal post numbers
 
 If you already registered an account before this change, set
 `LOCAL_AUTO_LOGIN_EMAIL` to that account's email so you land in it (with the
@@ -84,6 +91,25 @@ keeps it fixed.
 - The patch has been syntax-checked but not yet run against LinkedIn. If a connection
   fails, copy the error from `docker compose logs postiz`.
 
+## Personal post analytics
+1. Developer Portal > App B > **Auth** > OAuth 2.0 scopes: check that
+   `r_member_postAnalytics` is listed. LinkedIn documents it under the
+   Community Management API:
+   https://learn.microsoft.com/en-us/linkedin/marketing/community-management/members/post-statistics
+2. Update the app (see "Updating" below), then in Postiz open the personal
+   LinkedIn channel > **Preferences** > reconnect it, so its sign-in includes the
+   new scope. A profile connected earlier keeps working but shows no numbers
+   until it is reconnected.
+3. If LinkedIn refuses the sign-in with a scope error, App B doesn't have the
+   scope yet: set `LINKEDIN_MEMBER_POST_ANALYTICS=false` in `.env`, run the
+   update again, and personal posting works as before without numbers.
+
+What LinkedIn gives: impressions, reactions, comments and reposts per day for
+the profile, members reached as one total for the period, and lifetime totals
+for each post (LinkedIn has no daily numbers for a single post). LinkedIn notes
+that its counts of reactions, comments and reposts for the whole profile may not
+match what linkedin.com shows yet.
+
 ## Running it on a server
 
 The server never builds the app. GitHub builds it (workflow `Aavanto image`, on
@@ -106,6 +132,14 @@ every push to `main`, about 20 to 30 minutes) and publishes
 The script asks for the server's public https address and your LinkedIn app's
 Client ID and Secret (saved only in `.env` on the server), then starts Postiz.
 Run the same script again to update after a new image is built.
+
+### Updating
+Nothing updates the server by itself. After a change is merged, wait until
+`Aavanto image` is green in the **Actions** tab, then on the server:
+
+    cd /data/aavanto-postiz
+    git pull
+    bash deploy/server-setup.sh
 
 Then:
 - In the LinkedIn Community Management app > **Auth**, add
