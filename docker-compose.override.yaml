@@ -16,6 +16,19 @@ services:
       # before exposing the app through a tunnel or a public address.
       LOCAL_AUTO_LOGIN: '${LOCAL_AUTO_LOGIN:-true}'
       LOCAL_AUTO_LOGIN_EMAIL: '${LOCAL_AUTO_LOGIN_EMAIL:-admin@aavanto.local}'
-      # Only these channels show on the Add Channel screen
-      SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-linkedin,linkedin-page}'
+      # Only these channels show on the Add Channel screen. auto: LinkedIn
+      # plus every platform whose keys are set below.
+      SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-auto}'
       LINKEDIN_MEMBER_POST_ANALYTICS: '${LINKEDIN_MEMBER_POST_ANALYTICS:-true}'
+      # Other platforms: each one shows on Add Channel once its keys are set
+      # (SHOWN_PROVIDERS=auto). See AAVANTO-SETUP.md, 'Other platforms'.
+      FACEBOOK_APP_ID: '${FACEBOOK_APP_ID:-}'
+      FACEBOOK_APP_SECRET: '${FACEBOOK_APP_SECRET:-}'
+      INSTAGRAM_APP_ID: '${INSTAGRAM_APP_ID:-}'
+      INSTAGRAM_APP_SECRET: '${INSTAGRAM_APP_SECRET:-}'
+      YOUTUBE_CLIENT_ID: '${YOUTUBE_CLIENT_ID:-}'
+      YOUTUBE_CLIENT_SECRET: '${YOUTUBE_CLIENT_SECRET:-}'
+      THREADS_APP_ID: '${THREADS_APP_ID:-}'
+      THREADS_APP_SECRET: '${THREADS_APP_SECRET:-}'
+      X_API_KEY: '${X_API_KEY:-}'
+      X_API_SECRET: '${X_API_SECRET:-}'

@@ -110,6 +110,37 @@ for each post (LinkedIn has no daily numbers for a single post). LinkedIn notes
 that its counts of reactions, comments and reposts for the whole profile may not
 match what linkedin.com shows yet.
 
+## Other platforms (Facebook, Instagram, YouTube, Threads, X)
+`SHOWN_PROVIDERS=auto` (the default) shows LinkedIn plus every platform whose
+keys are set. Copy the lines for a platform from `deploy/env.example` into
+`.env`, fill in both keys, and run `bash deploy/server-setup.sh`; the platform
+then appears under Add Channel. No new image is needed.
+
+| Platform | Keys in `.env` | Redirect URL to add in its developer app |
+|---|---|---|
+| Facebook pages | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `<public address>/integrations/social/facebook` |
+| Instagram linked to a Facebook page | same Facebook keys | `<public address>/integrations/social/instagram` |
+| Instagram without a Facebook page | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | `<public address>/integrations/social/instagram-standalone` |
+| YouTube | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | `<public address>/integrations/social/youtube` |
+| Threads | `THREADS_APP_ID`, `THREADS_APP_SECRET` | `<public address>/integrations/social/threads` |
+| X | `X_API_KEY`, `X_API_SECRET` | `<public address>/integrations/social/x` |
+
+To list platforms by hand instead, set e.g.
+`SHOWN_PROVIDERS=linkedin,linkedin-page,facebook,youtube`.
+
+## Moving to another server
+1. Old server: `bash deploy/backup.sh --keep-stopped` (Postiz stays stopped so
+   no post goes out twice). It writes `backups/postiz-<date>.tar` with `.env`,
+   the Postiz and Temporal databases, Redis and uploads. It holds your keys.
+2. Copy that file to the new server (e.g. `scp`).
+3. New server: install Docker, `git clone` this repo, then
+   `bash deploy/restore.sh /path/to/postiz-<date>.tar https://<new address>`.
+4. Add the new address's redirect URLs to every developer app, open the new
+   address and check the scheduled posts are there.
+
+To back up without moving, run `bash deploy/backup.sh` (Postiz restarts after
+the copy). `BACKUP_DIR=/some/disk bash deploy/backup.sh` writes elsewhere.
+
 ## Running it on a server
 
 The server never builds the app. GitHub builds it (workflow `Aavanto image`, on

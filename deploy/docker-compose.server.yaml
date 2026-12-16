@@ -15,10 +15,23 @@ services:
       DISABLE_REGISTRATION: 'true'
       # Never auto sign-in on a public address
       LOCAL_AUTO_LOGIN: 'false'
-      SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-linkedin,linkedin-page}'
+      # auto: LinkedIn plus every platform whose keys are set below
+      SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-auto}'
       LINKEDIN_MEMBER_POST_ANALYTICS: '${LINKEDIN_MEMBER_POST_ANALYTICS:-true}'
       LINKEDIN_CLIENT_ID: '${LINKEDIN_CLIENT_ID}'
       LINKEDIN_CLIENT_SECRET: '${LINKEDIN_CLIENT_SECRET}'
+      # Other platforms: each one shows on Add Channel once its keys are set
+      # (SHOWN_PROVIDERS=auto). See AAVANTO-SETUP.md, 'Other platforms'.
+      FACEBOOK_APP_ID: '${FACEBOOK_APP_ID:-}'
+      FACEBOOK_APP_SECRET: '${FACEBOOK_APP_SECRET:-}'
+      INSTAGRAM_APP_ID: '${INSTAGRAM_APP_ID:-}'
+      INSTAGRAM_APP_SECRET: '${INSTAGRAM_APP_SECRET:-}'
+      YOUTUBE_CLIENT_ID: '${YOUTUBE_CLIENT_ID:-}'
+      YOUTUBE_CLIENT_SECRET: '${YOUTUBE_CLIENT_SECRET:-}'
+      THREADS_APP_ID: '${THREADS_APP_ID:-}'
+      THREADS_APP_SECRET: '${THREADS_APP_SECRET:-}'
+      X_API_KEY: '${X_API_KEY:-}'
+      X_API_SECRET: '${X_API_SECRET:-}'
 
   # Keep Temporal's data (the scheduled jobs) across container restarts
   temporal-postgresql:

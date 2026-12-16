@@ -51,9 +51,19 @@ PUBLIC_URL=${PUBLIC_URL%/}
 JWT_SECRET=$(openssl rand -hex 32)
 LINKEDIN_CLIENT_ID=${LINKEDIN_CLIENT_ID}
 LINKEDIN_CLIENT_SECRET=${LINKEDIN_CLIENT_SECRET}
-SHOWN_PROVIDERS=linkedin,linkedin-page
+SHOWN_PROVIDERS=auto
 ENV
   echo ".env saved (readable only by you)."
+  echo "To add Facebook, Instagram, YouTube and others later, copy their lines"
+  echo "from deploy/env.example into .env, fill in the keys, run this again."
+fi
+
+# Older .env files listed only LinkedIn: switch them to auto, so a platform
+# shows once its keys are in .env (LinkedIn keeps showing).
+if grep -qx 'SHOWN_PROVIDERS=linkedin,linkedin-page' .env; then
+  cp .env .env.bak
+  sed -i 's/^SHOWN_PROVIDERS=linkedin,linkedin-page$/SHOWN_PROVIDERS=auto/' .env
+  echo "SHOWN_PROVIDERS set to auto in .env (old copy in .env.bak)."
 fi
 
 set -a; . ./.env; set +a
@@ -69,4 +79,14 @@ echo "Open: ${PUBLIC_URL}"
 echo "Add these redirect URLs to the LinkedIn app (Auth tab):"
 echo "  ${PUBLIC_URL}/integrations/social/linkedin"
 echo "  ${PUBLIC_URL}/integrations/social/linkedin-page"
+for P in facebook instagram instagram-standalone youtube threads x; do
+  case "$P" in
+    facebook|instagram) K="${FACEBOOK_APP_ID:-}" ;;
+    instagram-standalone) K="${INSTAGRAM_APP_ID:-}" ;;
+    youtube) K="${YOUTUBE_CLIENT_ID:-}" ;;
+    threads) K="${THREADS_APP_ID:-}" ;;
+    x) K="${X_API_KEY:-}" ;;
+  esac
+  if [ -n "$K" ]; then echo "  ${PUBLIC_URL}/integrations/social/$P   ($P app)"; fi
+done
 echo "Logs: ${COMPOSE[*]} logs -f postiz"
