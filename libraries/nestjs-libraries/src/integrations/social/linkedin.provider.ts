@@ -4,7 +4,9 @@ import {
   PostDetails,
   PostResponse,
   SocialProvider,
+  AnalyticsData,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import dayjs from 'dayjs';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import sharp from 'sharp';
@@ -29,6 +31,39 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 // The Marketing API version of the /rest endpoints, LinkedIn serves a version
 // for a year: https://learn.microsoft.com/en-us/linkedin/marketing/versioning
 export const LINKEDIN_API_VERSION = '202611';
+
+// Aavanto patch: the scopes a personal profile needs to post. They are the
+// ones checked after sign-in, so a profile still connects when LinkedIn leaves
+// out the analytics scope below.
+const LINKEDIN_MEMBER_SCOPES = [
+  'w_member_social',
+  'r_basicprofile',
+  'rw_organization_admin',
+  'w_organization_social',
+  'r_organization_social',
+];
+
+// Aavanto patch: post numbers for personal profiles (Member Post Analytics,
+// https://learn.microsoft.com/en-us/linkedin/marketing/community-management/members/post-statistics).
+// Set LINKEDIN_MEMBER_POST_ANALYTICS=false when the LinkedIn app can't grant
+// r_member_postAnalytics, or LinkedIn refuses the sign-in.
+export const linkedinMemberAnalyticsEnabled = () =>
+  process.env.LINKEDIN_MEMBER_POST_ANALYTICS !== 'false';
+const LINKEDIN_MEMBER_ANALYTICS_SCOPE = 'r_member_postAnalytics';
+
+type MemberAnalyticsQueryType =
+  | 'IMPRESSION'
+  | 'MEMBERS_REACHED'
+  | 'RESHARE'
+  | 'REACTION'
+  | 'COMMENT';
+
+type MemberAnalyticsDay = { day: number; month: number; year: number };
+
+type MemberAnalyticsElement = {
+  count?: number;
+  dateRange?: { start?: MemberAnalyticsDay; end?: MemberAnalyticsDay };
+};
 
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (media urns and the post content, never
@@ -68,11 +103,10 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
 
   isBetweenSteps = false;
   scopes = [
-    'w_member_social',
-    'r_basicprofile',
-    'rw_organization_admin',
-    'w_organization_social',
-    'r_organization_social',
+    ...LINKEDIN_MEMBER_SCOPES,
+    ...(linkedinMemberAnalyticsEnabled()
+      ? [LINKEDIN_MEMBER_ANALYTICS_SCOPE]
+      : []),
   ];
   override maxConcurrentJob = 8; // LinkedIn limits are daily budgets
   refreshWait = true;
@@ -129,6 +163,200 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
     }
 
     return undefined;
+  }
+
+  // Aavanto patch: personal profile analytics. LinkedinPageProvider
+  // overrides all three with the organization statistics.
+  analyticsDays() {
+    return linkedinMemberAnalyticsEnabled() ? [7, 30, 90] : [];
+  }
+
+  private memberAnalyticsDay(d: dayjs.Dayjs) {
+    return `(day:${d.date()},month:${d.month() + 1},year:${d.year()})`;
+  }
+
+  // One metric from memberCreatorPostAnalytics. Answers [] when LinkedIn
+  // refuses (a profile connected before the scope was added, or an app
+  // without it), so one missing metric never hides the others.
+  private async memberAnalytics(
+    accessToken: string,
+    params: {
+      entity?: string;
+      queryType: MemberAnalyticsQueryType;
+      aggregation: 'DAILY' | 'TOTAL';
+      start?: dayjs.Dayjs;
+      end?: dayjs.Dayjs;
+    }
+  ): Promise<MemberAnalyticsElement[]> {
+    const query = [
+      params.entity
+        ? `q=entity&entity=${params.entity}`
+        : 'q=me',
+      `queryType=${params.queryType}`,
+      `aggregation=${params.aggregation}`,
+      ...(params.start && params.end
+        ? [
+            `dateRange=(start:${this.memberAnalyticsDay(
+              params.start
+            )},end:${this.memberAnalyticsDay(params.end)})`,
+          ]
+        : []),
+    ].join('&');
+
+    try {
+      const response = await fetch(
+        `https://api.linkedin.com/rest/memberCreatorPostAnalytics?${query}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'LinkedIn-Version': LINKEDIN_API_VERSION,
+            'X-Restli-Protocol-Version': '2.0.0',
+          },
+        }
+      );
+      if (!response.ok) {
+        console.log(
+          `LinkedIn member analytics ${params.queryType}: ${
+            response.status
+          } ${await response.text()}`
+        );
+        return [];
+      }
+      const { elements } = await response.json();
+      return Array.isArray(elements) ? elements : [];
+    } catch (e) {
+      console.log('LinkedIn member analytics failed', e);
+      return [];
+    }
+  }
+
+  private memberAnalyticsDate(day?: MemberAnalyticsDay) {
+    return day
+      ? dayjs(new Date(day.year, day.month - 1, day.day)).format('YYYY-MM-DD')
+      : dayjs().format('YYYY-MM-DD');
+  }
+
+  async analytics(
+    id: string,
+    accessToken: string,
+    date: number,
+    offset = 0
+  ): Promise<AnalyticsData[]> {
+    if (!linkedinMemberAnalyticsEnabled()) {
+      return [];
+    }
+
+    // The end day is exclusive: include today
+    const end = dayjs().startOf('day').add(1, 'day').subtract(offset, 'days');
+    const start = end.subtract(date, 'days');
+
+    const daily: [string, MemberAnalyticsQueryType][] = [
+      ['Impressions', 'IMPRESSION'],
+      ['Reactions', 'REACTION'],
+      ['Comments', 'COMMENT'],
+      ['Reposts', 'RESHARE'],
+    ];
+
+    const [reached, ...series] = await Promise.all([
+      // LinkedIn has no daily members reached, only the period's total
+      this.memberAnalytics(accessToken, {
+        queryType: 'MEMBERS_REACHED',
+        aggregation: 'TOTAL',
+        start,
+        end,
+      }),
+      ...daily.map(([, queryType]) =>
+        this.memberAnalytics(accessToken, {
+          queryType,
+          aggregation: 'DAILY',
+          start,
+          end,
+        })
+      ),
+    ]);
+
+    const result: AnalyticsData[] = daily
+      .map(([label], index) => ({
+        label,
+        data: series[index].map((element) => ({
+          total: String(element.count ?? 0),
+          date: this.memberAnalyticsDate(element.dateRange?.start),
+        })),
+        percentageChange: 0,
+        aggregation: 'sum' as const,
+      }))
+      .filter((metric) => metric.data.length > 0);
+
+    if (reached.length) {
+      result.splice(1, 0, {
+        label: 'Members Reached',
+        data: [
+          {
+            total: String(reached[0].count ?? 0),
+            date: start.format('YYYY-MM-DD'),
+          },
+        ],
+        percentageChange: 0,
+        notDaily: true,
+        aggregation: 'latest',
+      });
+    }
+
+    return result;
+  }
+
+  async postAnalytics(
+    integrationId: string,
+    accessToken: string,
+    postId: string,
+    date: number
+  ): Promise<AnalyticsData[]> {
+    if (!linkedinMemberAnalyticsEnabled()) {
+      return [];
+    }
+
+    // The post id is the urn LinkedIn gave the post: urn:li:share:... or
+    // urn:li:ugcPost:...
+    const type = postId?.startsWith('urn:li:ugcPost:')
+      ? 'ugc'
+      : postId?.startsWith('urn:li:share:')
+      ? 'share'
+      : undefined;
+    if (!type) {
+      return [];
+    }
+    const entity = `(${type}:${encodeURIComponent(postId)})`;
+
+    // LinkedIn has no daily numbers for one post: lifetime totals
+    const metrics: [string, MemberAnalyticsQueryType][] = [
+      ['Impressions', 'IMPRESSION'],
+      ['Members Reached', 'MEMBERS_REACHED'],
+      ['Reactions', 'REACTION'],
+      ['Comments', 'COMMENT'],
+      ['Reposts', 'RESHARE'],
+    ];
+
+    const values = await Promise.all(
+      metrics.map(([, queryType]) =>
+        this.memberAnalytics(accessToken, {
+          entity,
+          queryType,
+          aggregation: 'TOTAL',
+        })
+      )
+    );
+
+    const today = dayjs().format('YYYY-MM-DD');
+    return metrics
+      .map(([label], index) => ({
+        label,
+        data: values[index].length
+          ? [{ total: String(values[index][0].count ?? 0), date: today }]
+          : [],
+        percentageChange: 0,
+        notDaily: true,
+      }))
+      .filter((metric) => metric.data.length > 0);
   }
 
   async refreshToken(refresh_token: string): Promise<AuthTokenDetails> {
@@ -253,7 +481,9 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       })
     ).json();
 
-    this.checkScopes(this.scopes, scope);
+    // Aavanto patch: the analytics scope is optional, the profile still
+    // connects (and posts) without it
+    this.checkScopes(LINKEDIN_MEMBER_SCOPES, scope);
 
     // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
     // so Community Management-only apps can connect.
