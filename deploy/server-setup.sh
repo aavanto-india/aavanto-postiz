@@ -89,4 +89,10 @@ for P in facebook instagram instagram-standalone youtube threads x; do
   esac
   if [ -n "$K" ]; then echo "  ${PUBLIC_URL}/integrations/social/$P   ($P app)"; fi
 done
+if [ -n "${AUTOMATIONS_VERIFY_TOKEN:-}" ]; then
+  echo "Auto-replies are on. Meta app > Webhooks, callback URLs:"
+  echo "  ${PUBLIC_URL}/api/public/automations/instagram   (Instagram)"
+  echo "  ${PUBLIC_URL}/api/public/automations/facebook    (Page)"
+  echo "  Verify token: the AUTOMATIONS_VERIFY_TOKEN in .env"
+fi
 echo "Logs: ${COMPOSE[*]} logs -f postiz"

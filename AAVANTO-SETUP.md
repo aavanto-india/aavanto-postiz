@@ -128,6 +128,58 @@ then appears under Add Channel. No new image is needed.
 To list platforms by hand instead, set e.g.
 `SHOWN_PROVIDERS=linkedin,linkedin-page,facebook,youtube`.
 
+### What each platform needs from you
+
+- **YouTube**: a Google Cloud project with the YouTube Data API v3 turned on,
+  an OAuth consent screen (External; add yourself as a test user, or publish
+  and pass Google's verification to let others connect), and an OAuth client
+  of type Web application with the redirect URL above. Its Client ID and
+  Client secret go in `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET`.
+- **Facebook pages and Instagram linked to a page**: one Meta app (Business
+  type) at developers.facebook.com with Facebook Login for Business, the
+  redirect URLs above, and the App ID / App secret in `FACEBOOK_APP_ID` /
+  `FACEBOOK_APP_SECRET`. The Instagram account must be a professional
+  (business or creator) account linked to the Facebook page. While the app is
+  in development mode only people with a role on the app can connect; for
+  live use Meta asks for business verification and App Review of the
+  permissions Postiz requests.
+- **Instagram without a Facebook page** (optional): the Instagram product
+  ("API setup with Instagram login") in the same Meta app; its Instagram app ID
+  and secret go in `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET`.
+
+## Instagram and Facebook auto-replies
+
+Postiz has ManyChat-style automations built in: when a comment on an Instagram
+or Facebook post contains a keyword, it can reply to the comment and send the
+person a private message, with an opt-out word and a limit per person. They
+are under the channel's menu once turned on.
+
+1. Make up a long random word (`openssl rand -hex 24`) and put it in `.env` as
+   `AUTOMATIONS_VERIFY_TOKEN`, with `AUTOMATIONS_WEBHOOKS_ONLY=true` for now.
+   Run `bash deploy/server-setup.sh`; it prints the callback URLs.
+2. In the Meta app, Webhooks: for **Instagram** use
+   `<public address>/api/public/automations/instagram`, for **Page** use
+   `<public address>/api/public/automations/facebook`, the same verify token,
+   and the fields `comments` and `messages` (Instagram) / `feed` and
+   `messages` (Page).
+3. Ask Meta App Review for the permissions the auto-replies use, besides the
+   ones for posting: Instagram linked to a page `instagram_manage_comments`,
+   `instagram_manage_messages`, `pages_manage_metadata`; Instagram without a
+   page `instagram_business_manage_comments`,
+   `instagram_business_manage_messages`; Facebook pages
+   `pages_manage_engagement`, `pages_messaging`, `pages_manage_metadata`.
+   Meta usually also wants business verification and a screencast of the
+   feature. Postiz subscribes the page or account to the webhooks itself when
+   you connect it.
+4. Once approved, empty `AUTOMATIONS_WEBHOOKS_ONLY`, run the setup script
+   again and reconnect the Instagram/Facebook channels so they get the new
+   permissions.
+
+Meta's rules: one private reply per comment, sent within 7 days of the
+comment; more messages only after the person writes back, within 24 hours.
+Webhooks only arrive while Postiz is running, so this needs a server that is
+always on (not one that pauses when idle).
+
 ## Moving to another server
 1. Old server: `bash deploy/backup.sh --keep-stopped` (Postiz stays stopped so
    no post goes out twice). It writes `backups/postiz-<date>.tar` with `.env`,

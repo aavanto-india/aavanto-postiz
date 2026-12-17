@@ -32,3 +32,7 @@ services:
       THREADS_APP_SECRET: '${THREADS_APP_SECRET:-}'
       X_API_KEY: '${X_API_KEY:-}'
       X_API_SECRET: '${X_API_SECRET:-}'
+      # Instagram/Facebook auto-replies (comment keywords, reply and DM).
+      # See AAVANTO-SETUP.md, 'Instagram and Facebook auto-replies'.
+      AUTOMATIONS_VERIFY_TOKEN: '${AUTOMATIONS_VERIFY_TOKEN:-}'
+      AUTOMATIONS_WEBHOOKS_ONLY: '${AUTOMATIONS_WEBHOOKS_ONLY:-}'
