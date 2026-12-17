@@ -79,6 +79,19 @@ export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
   // new MastodonCustomProvider(),
 ];
 
+// Aavanto: the keys each provider needs before SHOWN_PROVIDERS=auto shows
+// it. Instagram (Facebook Business) uses the Facebook app's keys.
+export const AAVANTO_PROVIDER_KEYS: Record<string, string[]> = {
+  linkedin: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
+  'linkedin-page': ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
+  facebook: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+  instagram: ['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET'],
+  'instagram-standalone': ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
+  youtube: ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
+  threads: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],
+  x: ['X_API_KEY', 'X_API_SECRET'],
+};
+
 @Injectable()
 export class IntegrationManager {
   // Both are env-driven so cloud and self-hosted instances can differ:
@@ -87,14 +100,23 @@ export class IntegrationManager {
   // provider through the new provider's OAuth and migrates the channel in
   // place, keeping its id, scheduled posts and settings.
   // Aavanto: SHOWN_PROVIDERS ("linkedin,linkedin-page") is an allowlist: when
-  // set, every other provider is hidden from the add-channel screen.
+  // set, every other provider is hidden from the add-channel screen. The word
+  // "auto" in it shows each provider of AAVANTO_PROVIDER_KEYS whose keys are
+  // all set, so a platform appears once its keys are in .env.
   isHiddenProvider(identifier: string) {
     const shown = (process.env.SHOWN_PROVIDERS || '')
       .split(',')
       .map((p) => p.trim())
       .filter(Boolean);
     if (shown.length && !shown.includes(identifier)) {
-      return true;
+      const keys = AAVANTO_PROVIDER_KEYS[identifier];
+      const shownByKeys =
+        shown.includes('auto') &&
+        !!keys &&
+        keys.every((key) => !!process.env[key]?.trim());
+      if (!shownByKeys) {
+        return true;
+      }
     }
 
     return (process.env.HIDDEN_PROVIDERS || '')
