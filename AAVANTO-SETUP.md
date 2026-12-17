@@ -26,6 +26,16 @@ the OpenID Connect product.
   comments and reposts from LinkedIn's Member Post Analytics API
   (`/rest/memberCreatorPostAnalytics`). Company pages keep their own statistics.
   See "Personal post analytics" below.
+- One permission list for the profile and the pages. LinkedIn signs out every
+  earlier login of the same person on the same app when a new login asks for a
+  different list, so the profile and the pages used to sign each other out
+  ("reconnect" again and again). Both now ask for exactly the same list.
+- Comments on the company pages' posts (`LINKEDIN_PAGE_COMMENTS`, on by
+  default): two tools on the LinkedIn Page channel, usable from the MCP
+  (`triggerTool`) or an AI agent. `listComments` reads the comments on recent
+  posts and says which ones the page already answered. `replyToComment` posts a
+  reply as the page, and only with `approved=yes`, set once a person approved
+  the exact text. See "Page comments" below.
 
 ## 1. LinkedIn App B
 Developer Portal > App B > **Auth** > Authorized redirect URLs for your app, add both:
@@ -64,6 +74,7 @@ After pulling new changes: `git pull && docker compose up -d --build`.
     LOCAL_AUTO_LOGIN_EMAIL=admin@aavanto.local
     SHOWN_PROVIDERS=linkedin,linkedin-page # empty shows every network
     LINKEDIN_MEMBER_POST_ANALYTICS=true    # false stops asking for personal post numbers
+    LINKEDIN_PAGE_COMMENTS=true            # false stops asking for the comment scopes
 
 If you already registered an account before this change, set
 `LOCAL_AUTO_LOGIN_EMAIL` to that account's email so you land in it (with the
@@ -109,6 +120,37 @@ the profile, members reached as one total for the period, and lifetime totals
 for each post (LinkedIn has no daily numbers for a single post). LinkedIn notes
 that its counts of reactions, comments and reposts for the whole profile may not
 match what linkedin.com shows yet.
+
+## Staying connected
+LinkedIn keeps a login only while every new login of the same person on the
+same app asks for the same permissions. The profile and both pages therefore
+share one list (`linkedinAuthScopes` in `linkedin.provider.ts`). After an
+update that changes the list (this one does), reconnect each LinkedIn channel
+once, profile and pages, then they stay connected.
+
+Run only one Postiz with live LinkedIn channels (the server, not also the
+laptop). Two copies with the same list both stay signed in, but each copy
+connected with a different version of this repo signs the other out.
+
+LinkedIn tokens last 60 days. LinkedIn gives refresh tokens only to approved
+Marketing Developer Platform partners
+(https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens),
+so without one Postiz asks for a reconnect about every 60 days.
+
+## Page comments
+1. Developer Portal > App B > **Auth** > OAuth 2.0 scopes: check that
+   `r_organization_social_feed` and `w_organization_social_feed` are listed
+   (Comments API:
+   https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api).
+   If they aren't, set `LINKEDIN_PAGE_COMMENTS=false` before you reconnect, or
+   LinkedIn refuses the login.
+2. Update, then reconnect the profile and the pages once.
+3. From the MCP: `integrationList` gives the page's id, then `triggerTool`
+   with `methodName` `listComments` (optional `days`, `posts`,
+   `unansweredOnly=true`). For a reply, `replyToComment` with `commentUrn`,
+   `postUrn`, `text` and `approved=yes`. A reply without `approved=yes` is
+   refused. Each listed post costs one call and each comment up to one more,
+   counted in the 500 calls a day of the Development tier.
 
 ## Running it on a server
 

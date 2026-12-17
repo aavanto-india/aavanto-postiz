@@ -8,6 +8,9 @@ import {
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import {
   LINKEDIN_API_VERSION,
+  LINKEDIN_MEMBER_SCOPES,
+  linkedinAuthScopes,
+  linkedinPageCommentsEnabled,
   LinkedinProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
 import dayjs from 'dayjs';
@@ -17,6 +20,7 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 import { BadBody } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 
 @Rules(
   'LinkedIn can have maximum one attachment when selecting video, when choosing a carousel on LinkedIn minimum amount of attachment must be two, and only pictures, if uploading a video, LinkedIn can have only one attachment'
@@ -34,13 +38,9 @@ export class LinkedinPageProvider
   // LinkedIn keeps 12 months of statistics, so the previous period loads too
   analyticsPreviousPeriod = true;
   override maxConcurrentJob = 2; // LinkedIn Page has professional posting limits
-  override scopes = [
-    'w_member_social',
-    'r_basicprofile',
-    'rw_organization_admin',
-    'w_organization_social',
-    'r_organization_social',
-  ];
+  // Aavanto patch: exactly the profile's list. A different list signs the
+  // profile out at every page connect, and the pages at every profile connect.
+  override scopes = linkedinAuthScopes();
 
   override editor = 'normal' as const;
 
@@ -242,7 +242,9 @@ export class LinkedinPageProvider
       })
     ).json();
 
-    this.checkScopes(this.scopes, scope);
+    // Aavanto patch: only the posting scopes are required, a page still
+    // connects without the optional analytics and comment scopes
+    this.checkScopes(LINKEDIN_MEMBER_SCOPES, scope);
 
     // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
     // so Community Management-only apps can connect.
@@ -602,6 +604,238 @@ export class LinkedinPageProvider
       }));
 
     return result as any;
+  }
+
+  // Aavanto patch: comments on the page's posts, for the MCP (triggerTool)
+  // and the dashboard. Reading changes nothing. A reply is public and speaks
+  // for the company, so it is only sent with approved=yes, which the caller
+  // sets once a person has approved that exact text.
+  private commentHeaders(accessToken: string) {
+    return {
+      'X-Restli-Protocol-Version': '2.0.0',
+      'LinkedIn-Version': LINKEDIN_API_VERSION,
+      Authorization: `Bearer ${accessToken}`,
+    };
+  }
+
+  private async commentElements(
+    accessToken: string,
+    urn: string,
+    count = 50
+  ): Promise<LinkedinComment[]> {
+    const { elements } = await (
+      await this.fetch(
+        `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
+          urn
+        )}/comments?start=0&count=${count}`,
+        { method: 'GET', headers: this.commentHeaders(accessToken) },
+        'linkedin comments'
+      )
+    ).json();
+    return (elements || []) as LinkedinComment[];
+  }
+
+  @Tool({
+    description:
+      "List the comments on this LinkedIn page's recent posts, newest posts first. Each comment says whether the page has already replied (pageReplied). Reading changes nothing on LinkedIn.",
+    dataSchema: [
+      {
+        key: 'days',
+        type: 'string',
+        description: 'Only posts published in the last N days, default 14, at most 90',
+      },
+      {
+        key: 'posts',
+        type: 'string',
+        description: 'How many recent posts to read, default 10, at most 20',
+      },
+      {
+        key: 'unansweredOnly',
+        type: 'string',
+        description: '"true" lists only comments the page has not replied to yet',
+      },
+    ],
+  })
+  async listComments(
+    accessToken: string,
+    data: { days?: string; posts?: string; unansweredOnly?: string },
+    internalId: string,
+    integration?: Integration
+  ): Promise<LinkedinPageCommentsOfPost[]> {
+    this.checkPageId(internalId, integration as Integration);
+    if (!this.isPageId(String(internalId))) {
+      throw new Error('This channel is not a LinkedIn page');
+    }
+    if (!linkedinPageCommentsEnabled()) {
+      throw new Error(
+        'Page comments are off on this Postiz (LINKEDIN_PAGE_COMMENTS=false)'
+      );
+    }
+
+    const days = Math.min(Math.max(parseInt(data?.days || '14', 10) || 14, 1), 90);
+    const count = Math.min(Math.max(parseInt(data?.posts || '10', 10) || 10, 1), 20);
+    const unansweredOnly = data?.unansweredOnly === 'true';
+    const pageUrn = `urn:li:organization:${internalId}`;
+    const since = dayjs().subtract(days, 'day').valueOf();
+
+    const { elements: posts } = await (
+      await this.fetch(
+        `https://api.linkedin.com/rest/posts?author=${encodeURIComponent(
+          pageUrn
+        )}&q=author&count=${count}&sortBy=LAST_MODIFIED`,
+        {
+          method: 'GET',
+          headers: {
+            ...this.commentHeaders(accessToken),
+            'X-RestLi-Method': 'FINDER',
+          },
+        },
+        'linkedin page posts'
+      )
+    ).json();
+
+    const result: LinkedinPageCommentsOfPost[] = [];
+    for (const post of (posts || []) as LinkedinPagePost[]) {
+      if ((post.publishedAt || post.createdAt || 0) < since) {
+        continue;
+      }
+
+      const comments = await this.commentElements(accessToken, post.id);
+      const list: LinkedinPageCommentsOfPost['comments'] = [];
+      for (const comment of comments) {
+        // the page's own comments (its replies at the top level) need no reply
+        if (comment.actor === pageUrn) {
+          continue;
+        }
+
+        const replies =
+          comment.commentsSummary &&
+          !comment.commentsSummary.aggregatedTotalComments &&
+          !comment.commentsSummary.totalFirstLevelComments
+            ? []
+            : await this.commentElements(accessToken, comment.commentUrn, 20);
+        const pageReplied = replies.some((r) => r.actor === pageUrn);
+        if (unansweredOnly && pageReplied) {
+          continue;
+        }
+
+        list.push({
+          commentUrn: comment.commentUrn,
+          postUrn: post.id,
+          author: comment.actor,
+          text: comment.message?.text || '',
+          createdAt: comment.created?.time
+            ? new Date(comment.created.time).toISOString()
+            : undefined,
+          pageReplied,
+          replies: replies.map((r) => ({
+            author: r.actor === pageUrn ? 'this page' : r.actor,
+            text: r.message?.text || '',
+          })),
+        });
+      }
+
+      result.push({
+        postUrn: post.id,
+        url: `https://www.linkedin.com/feed/update/${post.id}`,
+        publishedAt: new Date(post.publishedAt || post.createdAt).toISOString(),
+        text: (post.commentary || '').slice(0, 300),
+        comments: list,
+      });
+    }
+
+    return result;
+  }
+
+  @Tool({
+    description:
+      'Reply to one comment as this LinkedIn page. The reply is public and speaks for the company: draft it first, show the person the exact text, and call this only after they approve it, with approved set to "yes". Never call it from an automatic or scheduled run.',
+    dataSchema: [
+      {
+        key: 'commentUrn',
+        type: 'string',
+        description: 'The commentUrn from listComments',
+      },
+      {
+        key: 'postUrn',
+        type: 'string',
+        description: 'The postUrn from listComments',
+      },
+      {
+        key: 'text',
+        type: 'string',
+        description: 'The exact reply text the person approved, plain text, at most 1250 characters',
+      },
+      {
+        key: 'approved',
+        type: 'string',
+        description: '"yes" only once the person approved this exact text',
+      },
+    ],
+  })
+  async replyToComment(
+    accessToken: string,
+    data: { commentUrn?: string; postUrn?: string; text?: string; approved?: string },
+    internalId: string,
+    integration?: Integration
+  ): Promise<{ sent: boolean; id: string; url: string }> {
+    this.checkPageId(internalId, integration as Integration);
+    if (!this.isPageId(String(internalId))) {
+      throw new Error('This channel is not a LinkedIn page');
+    }
+    if (!linkedinPageCommentsEnabled()) {
+      throw new Error(
+        'Page comments are off on this Postiz (LINKEDIN_PAGE_COMMENTS=false)'
+      );
+    }
+    if (data?.approved !== 'yes') {
+      throw new Error(
+        'Not sent: a reply goes out only after the person approves the exact text (approved=yes)'
+      );
+    }
+
+    const text = (data.text || '').trim();
+    const commentUrn = (data.commentUrn || '').trim();
+    const postUrn = (data.postUrn || '').trim();
+    // the urns go into the url path and the body: only the shapes LinkedIn
+    // gives in listComments are accepted
+    if (
+      !/^urn:li:comment:\(urn:li:(activity|share|ugcPost):\d+,\d+\)$/.test(
+        commentUrn
+      ) ||
+      !/^urn:li:(share|ugcPost|activity):\d+$/.test(postUrn)
+    ) {
+      throw new Error('Use the commentUrn and postUrn that listComments gave');
+    }
+    if (!text || text.length > 1250) {
+      throw new Error('The reply must have 1 to 1250 characters');
+    }
+
+    const response = await this.fetch(
+      `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(
+        commentUrn
+      )}/comments`,
+      {
+        method: 'POST',
+        headers: {
+          ...this.commentHeaders(accessToken),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          actor: `urn:li:organization:${internalId}`,
+          object: postUrn,
+          parentComment: commentUrn,
+          message: { text },
+        }),
+      },
+      'linkedin comment reply'
+    );
+
+    return {
+      sent: true,
+      id: response.headers.get('x-restli-id') || '',
+      url: `https://www.linkedin.com/feed/update/${postUrn}`,
+    };
   }
 
   @Plug({
@@ -978,5 +1212,41 @@ export interface SocialActionsResponse {
   commentsSummary?: {
     totalFirstLevelComments: number;
     commentsState: string;
+  };
+}
+
+// Aavanto patch: the parts of the Posts and Comments APIs listComments reads
+interface LinkedinPagePost {
+  id: string;
+  commentary?: string;
+  createdAt: number;
+  publishedAt?: number;
+}
+
+interface LinkedinPageCommentsOfPost {
+  postUrn: string;
+  url: string;
+  publishedAt: string;
+  text: string;
+  comments: {
+    commentUrn: string;
+    postUrn: string;
+    author: string;
+    text: string;
+    createdAt?: string;
+    pageReplied: boolean;
+    replies: { author: string; text: string }[];
+  }[];
+}
+
+interface LinkedinComment {
+  actor: string;
+  commentUrn: string;
+  id: string;
+  message?: { text?: string };
+  created?: { time?: number };
+  commentsSummary?: {
+    aggregatedTotalComments?: number;
+    totalFirstLevelComments?: number;
   };
 }
