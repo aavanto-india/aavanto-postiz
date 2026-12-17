@@ -35,7 +35,7 @@ export const LINKEDIN_API_VERSION = '202611';
 // Aavanto patch: the scopes a personal profile needs to post. They are the
 // ones checked after sign-in, so a profile still connects when LinkedIn leaves
 // out the analytics scope below.
-const LINKEDIN_MEMBER_SCOPES = [
+export const LINKEDIN_MEMBER_SCOPES = [
   'w_member_social',
   'r_basicprofile',
   'rw_organization_admin',
@@ -50,6 +50,29 @@ const LINKEDIN_MEMBER_SCOPES = [
 export const linkedinMemberAnalyticsEnabled = () =>
   process.env.LINKEDIN_MEMBER_POST_ANALYTICS !== 'false';
 const LINKEDIN_MEMBER_ANALYTICS_SCOPE = 'r_member_postAnalytics';
+
+// Aavanto patch: comments on the company pages' posts (Comments API:
+// https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/comments-api).
+// Set LINKEDIN_PAGE_COMMENTS=false when the LinkedIn app doesn't list these
+// two scopes, or LinkedIn refuses the sign-in.
+export const linkedinPageCommentsEnabled = (): boolean =>
+  process.env.LINKEDIN_PAGE_COMMENTS !== 'false';
+const LINKEDIN_PAGE_COMMENT_SCOPES = [
+  'r_organization_social_feed',
+  'w_organization_social_feed',
+];
+
+// Aavanto patch: the one scope list that the profile AND the pages ask for.
+// LinkedIn: "If you request a different scope than the previously granted
+// scope, all the previous access tokens are invalidated"
+// (https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow).
+// The profile and the pages are the same member on the same app, so two lists
+// made each connect sign the other channels out (they asked to reconnect).
+export const linkedinAuthScopes = (): string[] => [
+  ...LINKEDIN_MEMBER_SCOPES,
+  ...(linkedinMemberAnalyticsEnabled() ? [LINKEDIN_MEMBER_ANALYTICS_SCOPE] : []),
+  ...(linkedinPageCommentsEnabled() ? LINKEDIN_PAGE_COMMENT_SCOPES : []),
+];
 
 type MemberAnalyticsQueryType =
   | 'IMPRESSION'
@@ -102,12 +125,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
   oneTimeToken = true;
 
   isBetweenSteps = false;
-  scopes = [
-    ...LINKEDIN_MEMBER_SCOPES,
-    ...(linkedinMemberAnalyticsEnabled()
-      ? [LINKEDIN_MEMBER_ANALYTICS_SCOPE]
-      : []),
-  ];
+  // Aavanto patch: the same list as LinkedIn Page, see linkedinAuthScopes
+  scopes = linkedinAuthScopes();
   override maxConcurrentJob = 8; // LinkedIn limits are daily budgets
   refreshWait = true;
   refreshRepeat = true;
@@ -481,8 +500,8 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
       })
     ).json();
 
-    // Aavanto patch: the analytics scope is optional, the profile still
-    // connects (and posts) without it
+    // Aavanto patch: the analytics and comment scopes are optional, the
+    // profile still connects (and posts) without them
     this.checkScopes(LINKEDIN_MEMBER_SCOPES, scope);
 
     // Aavanto patch: /v2/me (r_basicprofile) instead of /v2/userinfo (openid),
