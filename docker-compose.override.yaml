@@ -19,3 +19,4 @@ services:
       # Only these channels show on the Add Channel screen
       SHOWN_PROVIDERS: '${SHOWN_PROVIDERS:-linkedin,linkedin-page}'
       LINKEDIN_MEMBER_POST_ANALYTICS: '${LINKEDIN_MEMBER_POST_ANALYTICS:-true}'
+      LINKEDIN_PAGE_COMMENTS: '${LINKEDIN_PAGE_COMMENTS:-true}'
